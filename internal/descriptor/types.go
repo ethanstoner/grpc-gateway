@@ -300,7 +300,7 @@ func (p Parameter) convertFuncExpr(opaque bool) (string, error) {
 			tbl = proto3RepeatedConvertFuncs
 		}
 	} else if !opaque {
-		if p.IsProto2() {
+		if p.IsOptionalProto2() {
 			tbl = proto2ConvertFuncs
 		} else if p.IsOptionalProto3() {
 			tbl = proto3OptionalConvertFuncs
@@ -330,6 +330,13 @@ func (p Parameter) IsRepeated() bool {
 // IsProto2 returns true if the field is proto2, otherwise false is returned.
 func (p Parameter) IsProto2() bool {
 	return p.Target.Message.File.proto2()
+}
+
+// IsOptionalProto2 reports whether the field is a proto2 field outside a oneof.
+// protoc-gen-go declares such a scalar or enum as a pointer, but a oneof member
+// as a plain value.
+func (p Parameter) IsOptionalProto2() bool {
+	return p.IsProto2() && p.Target.OneofIndex == nil
 }
 
 // Body describes a http (request|response) body to be sent to the (method|client).

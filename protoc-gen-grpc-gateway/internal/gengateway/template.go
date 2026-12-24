@@ -526,6 +526,12 @@ var filter_{{ .Method.Service.GetName }}_{{ .Method.GetName }}_{{ .Index }} = {{
 	{{- end }}
 {{- end}}
 {{- if not $param.IsNestedProto3 }}
+{{- if and $enum (not $UseOpaqueAPI) }}
+	{{- $protoReq := $param.AssignableExprPrep "protoReq" $binding.Method.Service.File.GoPkg.Path }}
+	{{- if ne "" $protoReq }}
+	{{ printf "%s" $protoReq }}
+	{{- end }}
+{{- end }}
 {{- if and $enum $param.IsRepeated }}
 	s := make([]{{ $enum.GoType $param.Method.Service.File.GoPkg.Path }}, len(es))
 	for i, v := range es {
@@ -540,7 +546,7 @@ var filter_{{ .Method.Service.GetName }}_{{ .Method.GetName }}_{{ .Index }} = {{
 	{{- if $UseOpaqueAPI }}
 	{{ opaqueSetter $param.FieldPath "protoReq" }}({{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e))
 	{{- else }}
-	{{ $param.AssignableExpr "protoReq" $binding.Method.Service.File.GoPkg.Path }} = {{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e){{ if or $param.IsProto2 $param.IsOptionalProto3 }}.Enum(){{ end }}
+	{{ $param.AssignableExpr "protoReq" $binding.Method.Service.File.GoPkg.Path }} = {{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e){{ if or $param.IsOptionalProto2 $param.IsOptionalProto3 }}.Enum(){{ end }}
 	{{- end }}
 {{- end}}
 {{- end }}
@@ -767,6 +773,12 @@ func local_request_{{ .Method.Service.GetName }}_{{ .Method.GetName }}_{{ .Index
 	{{- end }}
 {{- end}}
 {{- if not $param.IsNestedProto3 }}
+{{- if and $enum (not $UseOpaqueAPI) }}
+	{{- $protoReq := $param.AssignableExprPrep "protoReq" $binding.Method.Service.File.GoPkg.Path }}
+	{{- if ne "" $protoReq }}
+	{{ printf "%s" $protoReq }}
+	{{- end }}
+{{- end }}
 {{- if and $enum $param.IsRepeated }}
 	s := make([]{{ $enum.GoType $param.Method.Service.File.GoPkg.Path }}, len(es))
 	for i, v := range es {
@@ -781,7 +793,7 @@ func local_request_{{ .Method.Service.GetName }}_{{ .Method.GetName }}_{{ .Index
 	{{- if $UseOpaqueAPI }}
 	{{ opaqueSetter $param.FieldPath "protoReq" }}({{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e))
 	{{- else }}
-	{{ $param.AssignableExpr "protoReq" $binding.Method.Service.File.GoPkg.Path }} = {{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e){{ if or $param.IsProto2 $param.IsOptionalProto3 }}.Enum(){{ end }}
+	{{ $param.AssignableExpr "protoReq" $binding.Method.Service.File.GoPkg.Path }} = {{ $enum.GoType $param.Method.Service.File.GoPkg.Path | camelIdentifier }}(e){{ if or $param.IsOptionalProto2 $param.IsOptionalProto3 }}.Enum(){{ end }}
 	{{- end }}
 {{- end }}
 {{- end }}

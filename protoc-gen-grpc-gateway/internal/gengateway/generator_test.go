@@ -8,6 +8,7 @@ import (
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/internal/descriptor"
 	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
@@ -313,6 +314,95 @@ func TestGenerateEditionsPathParamPresence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGenerateOneofMemberPathParam(t *testing.T) {
+	// The oneof wrapper struct has to exist before the parameter is assigned.
+	// It holds a plain value, also in proto2, where protoc-gen-go declares
+	// scalars and enums outside a oneof as pointers.
+	for syntax, want := range map[string][]string{
+		"proto2": {
+			"protoReq.Id, err = runtime.Int64P(val)",
+			"protoReq.Color = Color(e).Enum()\n",
+		},
+		"proto3": {
+			"protoReq.Id, err = runtime.Int64(val)",
+			"protoReq.Color = Color(e)\n",
+		},
+	} {
+		t.Run(syntax, func(t *testing.T) {
+			content := generateOneofMemberPathParam(t, syntax)
+			want := append(want,
+				"protoReq.Key = &GetBookRequest_Name{}",
+				"protoReq.Key.(*GetBookRequest_Name).Name, err = runtime.String(val)",
+				"protoReq.Look = &GetBookRequest_Cover{}",
+				"protoReq.Look.(*GetBookRequest_Cover).Cover = Color(e)\n",
+			)
+			for _, w := range want {
+				if !strings.Contains(content, w) {
+					t.Errorf("generated code does not contain %q\n%s", w, content)
+				}
+			}
+		})
+	}
+}
+
+func generateOneofMemberPathParam(t *testing.T, syntax string) string {
+	t.Helper()
+
+	const in = `
+	file_to_generate: "svc.proto"
+	proto_file: {
+		name: "svc.proto"
+		package: "example"
+		message_type: {
+			name: "GetBookRequest"
+			field: { name: "id" number: 1 label: LABEL_OPTIONAL type: TYPE_INT64 }
+			field: { name: "color" number: 2 label: LABEL_OPTIONAL type: TYPE_ENUM type_name: ".example.Color" }
+			field: { name: "name" number: 3 label: LABEL_OPTIONAL type: TYPE_STRING oneof_index: 0 }
+			field: { name: "cover" number: 4 label: LABEL_OPTIONAL type: TYPE_ENUM type_name: ".example.Color" oneof_index: 1 }
+			oneof_decl: { name: "key" }
+			oneof_decl: { name: "look" }
+		}
+		enum_type: {
+			name: "Color"
+			value: { name: "COLOR_UNSPECIFIED" number: 0 }
+		}
+		service: {
+			name: "LibraryService"
+			method: {
+				name: "GetBook"
+				input_type: ".example.GetBookRequest"
+				output_type: ".example.GetBookRequest"
+				options: { [google.api.http]: { get: "/v1/{id}/{color}/{name}/{cover}" } }
+			}
+		}
+		options: { go_package: "example.com/svc;svcpb" }
+	}`
+
+	var req pluginpb.CodeGeneratorRequest
+	if err := prototext.Unmarshal([]byte(in), &req); err != nil {
+		t.Fatalf("failed to unmarshal input: %v", err)
+	}
+	req.ProtoFile[0].Syntax = proto.String(syntax)
+	reg := descriptor.NewRegistry()
+	if err := reg.Load(&req); err != nil {
+		t.Fatalf("registry load failed: %v", err)
+	}
+	file, err := reg.LookupFile("svc.proto")
+	if err != nil {
+		t.Fatalf("lookup svc file: %v", err)
+	}
+
+	g := New(reg, false, "Handler", false, false, false)
+	result, err := g.Generate([]*descriptor.File{crossLinkFixture(file)})
+	if err != nil {
+		t.Fatalf("failed to generate stubs: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("expected to generate one file, got: %d", len(result))
+	}
+	return result[0].GetContent()
 }
 
 func buildResponseBodyImportTestFile(t *testing.T) (*descriptor.Registry, *descriptor.File) {
