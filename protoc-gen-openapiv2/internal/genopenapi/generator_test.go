@@ -3578,3 +3578,83 @@ func TestGenerateHttpBodyResponse(t *testing.T) {
 		}
 	}
 }
+
+// TestGenerateHttpBodyResponseBodyField checks a response_body that selects a
+// google.api.HttpBody field: the runtime writes the data of the field as the
+// raw response body. A repeated HttpBody field is still a JSON array.
+func TestGenerateHttpBodyResponseBodyField(t *testing.T) {
+	t.Parallel()
+
+	const in = `
+	file_to_generate: "files.proto"
+	proto_file: {
+		name: "files.proto"
+		package: "example"
+		dependency: "google/api/httpbody.proto"
+		dependency: "google/protobuf/empty.proto"
+		message_type: {
+			name: "FileResponse"
+			field: { name: "file" number: 1 label: LABEL_OPTIONAL type: TYPE_MESSAGE type_name: ".google.api.HttpBody" }
+			field: { name: "parts" number: 2 label: LABEL_REPEATED type: TYPE_MESSAGE type_name: ".google.api.HttpBody" }
+		}
+		service: {
+			name: "FileService"
+			method: {
+				name: "GetFile"
+				input_type: ".google.protobuf.Empty"
+				output_type: ".example.FileResponse"
+				options: { [google.api.http]: { get: "/file" response_body: "file" } }
+			}
+			method: {
+				name: "StreamFile"
+				input_type: ".google.protobuf.Empty"
+				output_type: ".example.FileResponse"
+				server_streaming: true
+				options: { [google.api.http]: { get: "/file:stream" response_body: "file" } }
+			}
+			method: {
+				name: "GetParts"
+				input_type: ".google.protobuf.Empty"
+				output_type: ".example.FileResponse"
+				options: { [google.api.http]: { get: "/parts" response_body: "parts" } }
+			}
+		}
+		options: { go_package: "github.com/example/x" }
+	}`
+
+	var req pluginpb.CodeGeneratorRequest
+	if err := prototext.Unmarshal([]byte(in), &req); err != nil {
+		t.Fatalf("failed to unmarshal input: %s", err)
+	}
+	req.ProtoFile = append([]*descriptorpb.FileDescriptorProto{
+		protodesc.ToFileDescriptorProto(anypb.File_google_protobuf_any_proto),
+		protodesc.ToFileDescriptorProto(emptypb.File_google_protobuf_empty_proto),
+		protodesc.ToFileDescriptorProto(httpbody.File_google_api_httpbody_proto),
+	}, req.ProtoFile...)
+	resp := requireGenerate(t, &req, genopenapi.FormatJSON, false, false, false)
+
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Schema map[string]any
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(resp[0].GetContent()), &doc); err != nil {
+		t.Fatalf("failed to parse output: %s", err)
+	}
+
+	for path, want := range map[string]string{
+		"/file":        "string",
+		"/file:stream": "string",
+		"/parts":       "array",
+	} {
+		schema := doc.Paths[path]["get"].Responses["200"].Schema
+		if schema["type"] != want || schema["$ref"] != nil {
+			t.Errorf("%s: 200 response schema = %v, want type %q", path, schema, want)
+		}
+		if want == "string" && schema["format"] != "binary" {
+			t.Errorf("%s: 200 response schema = %v, want format \"binary\"", path, schema)
+		}
+	}
+}

@@ -1637,6 +1637,19 @@ func expandPathPatterns(pathParts []string, pathParams []descriptor.Parameter, r
 	return expandedPathParts, modifiedPathParams
 }
 
+// isHTTPBodyResponse reports whether the response body of a binding is a
+// google.api.HttpBody: the field selected by response_body if there is one,
+// the response message otherwise. A repeated HttpBody field is not, since the
+// runtime writes it as a JSON array.
+func isHTTPBodyResponse(meth *descriptor.Method, b *descriptor.Binding) bool {
+	if b.ResponseBody == nil || len(b.ResponseBody.FieldPath) == 0 {
+		return meth.ResponseType.FQMN() == ".google.api.HttpBody"
+	}
+	field := b.ResponseBody.FieldPath[len(b.ResponseBody.FieldPath)-1].Target
+	return field.GetTypeName() == ".google.api.HttpBody" &&
+		field.GetLabel() != descriptorpb.FieldDescriptorProto_LABEL_REPEATED
+}
+
 func renderServices(services []*descriptor.Service, paths *openapiPathsObject, reg *descriptor.Registry, requestResponseRefs, customRefs refMap, msgs []*descriptor.Message, defs openapiDefinitionsObject) error {
 	for _, svc := range services {
 		// Correctness of methIdx depends on 'svc.Methods' containing the methods in the same order as the 'service.Method' array.
@@ -2022,6 +2035,14 @@ func renderServices(services []*descriptor.Service, paths *openapiPathsObject, r
 					} else {
 						desc = fieldProtoComments(reg, lastField.Target.Message, lastField.Target)
 					}
+					if isHTTPBodyResponse(meth, b) {
+						// The runtime writes the data of the selected HttpBody as
+						// the raw response body, not as a JSON object.
+						responseSchema = openapiSchemaObject{
+							schemaCore: schemaCore{Type: "string", Format: "binary"},
+							Title:      "Free form byte stream",
+						}
+					}
 				}
 				if meth.GetServerStreaming() {
 					desc += "(streaming responses)"
@@ -2054,7 +2075,7 @@ func renderServices(services []*descriptor.Service, paths *openapiPathsObject, r
 					}
 
 					// Special case HttpBody responses, they will be unformatted bytes
-					if meth.ResponseType.FQMN() == ".google.api.HttpBody" {
+					if isHTTPBodyResponse(meth, b) {
 						responseSchema.Type = "string"
 						responseSchema.Format = "binary"
 						responseSchema.Title = "Free form byte stream"
